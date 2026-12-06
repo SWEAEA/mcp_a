@@ -62,7 +62,7 @@ function renderAuth() {
       h('div', { class: 'band mod-car' }, h('span', {}, 'รถหรู')),
       h('div', { class: 'band mod-gym' }, h('span', {}, 'ยิม'))),
     h('section', { class: 'auth-panel' },
-      h('h1', {}, 'AIE313 Hub'),
+      h('h1', {}, 'MCP Groups'),
       h('p', { class: 'muted' }, 'จองคิวสปา ทดลองขับรถหรู และทดลองเข้ายิมได้ในที่เดียว ใช้บัญชีเดียวกับทุกบริการ'),
       form)));
 }
@@ -81,7 +81,7 @@ function renderShell() {
 
   const who = state.profile?.full_name || state.session.user.email;
   app.replaceChildren(h('div', { class: 'shell' },
-    h('aside', { class: 'side' }, h('div', { class: 'brand' }, 'AIE313 Hub'), nav,
+    h('aside', { class: 'side' }, h('div', { class: 'brand' }, 'MCP Groups'), nav,
       h('div', { class: 'me' },
         h('p', { class: 'me-name' }, who),
         h('p', { class: 'muted' }, h('span', { class: `role-badge role-${role}` }, ROLE_LABEL[role]), state.profile ? null : ' (ไม่พบข้อมูลบัญชี)'),
@@ -103,7 +103,7 @@ async function route() {
   if (!known) { page.replaceChildren(h('p', { class: 'form-error' }, 'ไม่พบหน้านี้'), h('p', {}, h('a', { href: homeRoute(role) }, 'กลับหน้าหลัก'))); return; }
   const allowed = tableKey ? TABLES[tableKey].acl.view.includes(role) : routeAllowed(r, role);
   if (!allowed) {
-    document.title = 'ไม่มีสิทธิ์เข้าถึง – AIE313 Hub';
+    document.title = 'ไม่มีสิทธิ์เข้าถึง – MCP Groups';
     page.replaceChildren(h('div', { class: 'forbidden' }, h('h1', {}, 'ไม่มีสิทธิ์เข้าถึงหน้านี้'),
       h('p', { class: 'muted' }, `หน้านี้สำหรับบทบาทที่สูงกว่า คุณเข้าสู่ระบบในฐานะ “${ROLE_LABEL[role]}” หากต้องใช้งานโปรดติดต่อผู้ดูแลระบบ`),
       h('p', {}, h('a', { class: 'btn', href: homeRoute(role) }, 'กลับหน้าหลัก'))));
@@ -112,7 +112,7 @@ async function route() {
   try {
     const c = ctx();
     if (tableKey) {
-      document.title = `${TABLES[tableKey].title} – AIE313 Hub`;
+      document.title = `${TABLES[tableKey].title} – MCP Groups`;
       await renderCrud(page, tableKey, c);
     } else {
       const pages = {
@@ -121,7 +121,7 @@ async function route() {
         '#/tickets': ['จัดการตั๋วจอง', renderTickets], '#/users': ['ผู้ใช้และสิทธิ์', renderUsers], '#/audit': ['บันทึกกิจกรรม', renderAudit],
       };
       const [title, fn] = pages[r];
-      document.title = `${title} – AIE313 Hub`;
+      document.title = `${title} – MCP Groups`;
       await fn(page, c);
     }
   } catch (e) {
