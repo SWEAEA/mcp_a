@@ -133,6 +133,12 @@ async function loadProfile() {
   if (!state.session) { state.profile = null; return; }
   const { data } = await sb.from('app_users').select('user_id,full_name,role,email')
     .eq('auth_user_id', state.session.user.id).maybeSingle();
+  // ลูกค้า 1 คน = 1 สมาชิก (members) ใช้ได้ทั้ง 3 ธุรกิจ  เจ้าหน้าที่/แอดมินอาจไม่มีแถวนี้
+  if (data) {
+    const { data: m } = await sb.from('members').select('member_id,member_no').eq('user_id', data.user_id).maybeSingle();
+    data.member_id = m?.member_id ?? null;
+    data.member_no = m?.member_no ?? null;
+  }
   state.profile = data;
 }
 

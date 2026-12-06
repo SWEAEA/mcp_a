@@ -2,7 +2,7 @@
 // การตรวจเงื่อนไขทั้งหมดทำที่ฐานข้อมูล (ฟังก์ชัน book_spa / book_car_test_drive / book_gym_trial / cancel_ticket)
 import { sb } from './supabase.js';
 import { h, toast, money, fmtDate, fmtTime, friendlyError, ticketStatusLabel as statusLabel, todayISO, addDaysISO, isFutureBkk, timeOptions } from './ui.js';
-import { BRANCHES } from './schema.js';
+import { loadServices, loadAvailableCars, loadGymBranches } from './catalog.js';
 import { bkkKey, newView, applyView, yearsOf, dateControls, pagerNode } from './pager.js';
 
 const MOD_NAME = { spa: 'สปา', car: 'รถหรู', gym: 'ยิม' };
@@ -64,8 +64,7 @@ function errorBox() { return h('p', { class: 'form-error', role: 'alert', hidden
 function showErr(box, msg) { box.textContent = msg; box.hidden = !msg; }
 
 async function spaPanel(done) {
-  const { data: services, error } = await sb.from('services').select('service_id,service_name,duration_minutes,price').order('service_id');
-  if (error) throw error;
+  const services = await loadServices();
   if (!services.length) return h('p', { class: 'muted' }, 'ยังไม่มีบริการสปาให้จอง');
 
   const svc = selectOf(services.map((s) => ({ value: s.service_id, label: `${s.service_name} · ${s.duration_minutes} นาที · ${money(s.price)}` })), 'เลือกบริการ');
@@ -120,8 +119,7 @@ async function spaPanel(done) {
 }
 
 async function carPanel(done) {
-  const { data: cars, error } = await sb.from('cars').select('vin,model_name,engine_type').eq('status', 'available').order('model_name');
-  if (error) throw error;
+  const cars = await loadAvailableCars();
   if (!cars.length) return h('p', { class: 'muted' }, 'ตอนนี้ยังไม่มีรถพร้อมให้ทดลองขับ');
 
   let vin = null;
@@ -152,8 +150,10 @@ async function carPanel(done) {
     field('หมายเหตุถึงที่ปรึกษาขาย', note), err, h('div', { class: 'form-actions' }, btn));
 }
 
-function gymPanel(done) {
-  const branch = selectOf(BRANCHES, 'เลือกสาขา');
+async function gymPanel(done) {
+  const branches = await loadGymBranches();
+  if (!branches.length) return h('p', { class: 'muted' }, 'ยังไม่มีสาขายิมให้จอง');
+  const branch = selectOf(branches, 'เลือกสาขา');
   const date = dateInput(addDaysISO(todayISO(), 1));
   const time = selectOf(timeOptions(6, 20, 60).map((t) => ({ value: t, label: `${t} น.` })));
   const note = noteInput();
@@ -227,10 +227,13 @@ export async function renderMy(root, ctx) {
   const uid = ctx.profile?.user_id;
   if (uid == null) { root.replaceChildren(h('p', { class: 'form-error' }, 'ไม่พบข้อมูลบัญชีของคุณในระบบ')); return; }
 
+  // สมาชิกกลาง (members) 1 คน ใช้ได้ทั้ง 3 ธุรกิจ: การสมัครยิม/คำสั่งซื้อรถอ่านจากวิวที่กรองตามสมาชิกแล้ว
+  const mid = ctx.profile?.member_id;
+  const none = { data: [], error: null };
   const [tk, subs, orders] = await Promise.all([
     sb.from('booking_tickets').select('*').eq('customer_id', uid).order('scheduled_date', { ascending: false }).order('start_time', { ascending: false }).limit(100),
-    sb.from('subscriptions').select('subscription_id,start_date,end_date,status,membership_packages(package_name)').eq('member_id', uid).order('start_date', { ascending: false }),
-    sb.from('car_orders').select('order_id,order_date,status,cars(model_name)').eq('customer_id', uid).order('order_date', { ascending: false }),
+    mid == null ? none : sb.from('v_gym_subscription_detail').select('subscription_id,start_date,end_date,subscription_status,package_name').eq('member_id', mid).order('start_date', { ascending: false }),
+    mid == null ? none : sb.from('v_car_order_detail').select('order_id,order_date,order_status,model_name').eq('member_id', mid).order('order_date', { ascending: false }),
   ]);
   if (tk.error) { root.replaceChildren(h('p', { class: 'form-error' }, `โหลดตั๋วไม่สำเร็จ: ${friendlyError(tk.error)}`)); return; }
 
@@ -253,6 +256,6 @@ export async function renderMy(root, ctx) {
         : h('p', { class: 'muted' }, ['ยังไม่มีตั๋วที่รอใช้งาน ', h('a', { href: '#/book' }, 'จองบริการ')])),
     ...(past.length ? [history(past, reload)] : []),
     h('div', { class: 'grid' },
-      mini('สมาชิกยิมของฉัน', subs.data, [['แพ็กเกจ', (r) => r.membership_packages?.package_name ?? '–'], ['เริ่ม', (r) => fmtDate(r.start_date)], ['สิ้นสุด', (r) => fmtDate(r.end_date)], ['สถานะ', (r) => chip(r.status)]]),
-      mini('คำสั่งซื้อรถของฉัน', orders.data, [['รุ่น', (r) => r.cars?.model_name ?? '–'], ['วันที่สั่ง', (r) => fmtDate(r.order_date)], ['สถานะ', (r) => chip(r.status)]])));
+      mini('สมาชิกยิมของฉัน', subs.data, [['แพ็กเกจ', (r) => r.package_name ?? '–'], ['เริ่ม', (r) => fmtDate(r.start_date)], ['สิ้นสุด', (r) => fmtDate(r.end_date)], ['สถานะ', (r) => chip(r.subscription_status)]]),
+      mini('คำสั่งซื้อรถของฉัน', orders.data, [['รุ่น', (r) => r.model_name ?? '–'], ['วันที่สั่ง', (r) => fmtDate(r.order_date)], ['สถานะ', (r) => chip(r.order_status)]])));
 }

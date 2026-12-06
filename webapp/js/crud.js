@@ -20,8 +20,16 @@ async function loadLookups(keys) {
 
 const MAX_ROWS = 1000;
 
+// PK อาจเป็นหลายคอลัมน์ (เช่น tier_benefits = tier + shop_type)
+const pkCols = (cfg) => (Array.isArray(cfg.pk) ? cfg.pk : [cfg.pk]);
+const pkMatch = (cfg, row) => Object.fromEntries(pkCols(cfg).map((k) => [k, row[k]]));
+// ค่าของคอลัมน์: ปกติอยู่ในคอลัมน์ตรง ๆ แต่บางตัวเก็บใน jsonb (items.attributes)
+const valueOf = (col, row) => (col.attr ? row?.attributes?.[col.attr] : row?.[col.key]);
+// ตารางรวม (orders, items, ...) แยกตามธุรกิจด้วย cfg.filter
+const scoped = (cfg, q) => (cfg.filter ? q.match(cfg.filter) : q);
+
 function cellText(col, row, lk) {
-  const v = row[col.key];
+  const v = valueOf(col, row);
   if (v == null || v === '') return '–';
   switch (col.type) {
     case 'ref': return lk[col.lookup]?.map.get(String(v)) ?? String(v);
@@ -37,7 +45,7 @@ function cellText(col, row, lk) {
 
 function cellNode(col, row, lk) {
   if (col.type === 'status') {
-    const v = row[col.key];
+    const v = valueOf(col, row);
     return h('span', { class: `chip chip-${v}` }, statusLabel[v] ?? v ?? '–');
   }
   return cellText(col, row, lk);
@@ -56,7 +64,7 @@ function inputFor(col, lk, value) {
   }
   const typeMap = { text: 'text', number: 'number', money: 'number', date: 'date', time: 'time', datetime: 'datetime-local' };
   const attrs = { ...common, type: typeMap[col.type] ?? 'text' };
-  if (col.type === 'number' || col.type === 'money') { attrs.step = col.type === 'money' ? '0.01' : '1'; if (col.min != null) attrs.min = col.min; }
+  if (col.type === 'number' || col.type === 'money') { attrs.step = col.step ?? (col.type === 'money' ? '0.01' : '1'); if (col.min != null) attrs.min = col.min; if (col.max != null) attrs.max = col.max; }
   if (col.maxlength) attrs.maxlength = col.maxlength;
   if (col.minlength) attrs.minlength = col.minlength;
   const input = h('input', attrs);
@@ -67,20 +75,28 @@ function inputFor(col, lk, value) {
 }
 
 const isSelf = (col, ctx) => col.selfForCustomer && ctx.role === 'customer';
+const selfValue = (col, ctx) => ctx.profile?.[col.selfForCustomer === true ? 'user_id' : col.selfForCustomer];
 
-function collect(cfg, form, editing, ctx) {
-  const payload = {};
+function collect(cfg, form, editing, ctx, row) {
+  const payload = editing ? {} : { ...(cfg.defaults ?? {}) };
+  let attrs = null; // ค่าที่ต้องเก็บใน items.attributes (jsonb) ผสมกับของเดิม
   for (const col of cfg.columns) {
+    if (col.noForm) continue;
     if (editing && col.readonlyOnEdit) continue;
-    if (isSelf(col, ctx)) { payload[col.key] = ctx.profile.user_id; continue; } // ลูกค้า: ผูกกับบัญชีตัวเองเสมอ
+    if (isSelf(col, ctx)) { payload[col.key] = selfValue(col, ctx); continue; } // ลูกค้า: ผูกกับบัญชีตัวเองเสมอ
     const el = form.elements[col.key];
     let v = el.value;
-    if (v === '') { payload[col.key] = null; continue; }
-    if (col.type === 'number' || col.type === 'money' || col.type === 'rating') v = Number(v);
+    if (v === '') v = null;
+    else if (col.type === 'number' || col.type === 'money' || col.type === 'rating') v = Number(v);
     else if (col.type === 'datetime') v = col.naive ? `${v}:00` : new Date(v).toISOString();
     else if (col.type === 'time' && v.length === 5) v = `${v}:00`;
-    payload[col.key] = v;
+    if (col.attr) {
+      attrs ??= { ...(row?.attributes ?? {}) };
+      if (v == null) delete attrs[col.attr]; else attrs[col.attr] = v;
+    } else payload[col.key] = v;
   }
+  if (attrs) payload.attributes = attrs;
+  cfg.beforeSave?.(payload, editing);
   return payload;
 }
 
@@ -90,8 +106,8 @@ function openForm(cfg, lk, row, onSaved, ctx) {
   const err = h('p', { class: 'form-error', role: 'alert', hidden: true });
   const form = h('form', { class: 'form' },
     h('h2', {}, `${editing ? 'แก้ไข' : 'เพิ่ม'} ${cfg.title}`),
-    cfg.columns.filter((col) => !isSelf(col, ctx)).map((col) => {
-      const input = inputFor(col, lk, row?.[col.key] ?? null);
+    cfg.columns.filter((col) => !isSelf(col, ctx) && !col.noForm).map((col) => {
+      const input = inputFor(col, lk, valueOf(col, row) ?? null);
       if (editing && col.readonlyOnEdit) input.disabled = true;
       return h('label', { class: 'field', for: `f_${col.key}` }, h('span', {}, col.label + (col.required ? ' *' : '')), input);
     }),
@@ -103,9 +119,9 @@ function openForm(cfg, lk, row, onSaved, ctx) {
     e.preventDefault();
     const btn = form.querySelector('[type=submit]');
     btn.disabled = true; err.hidden = true;
-    const payload = collect(cfg, form, editing, ctx);
+    const payload = collect(cfg, form, editing, ctx, row);
     const res = editing
-      ? await sb.from(cfg.table).update(payload).eq(cfg.pk, row[cfg.pk]).select()
+      ? await sb.from(cfg.table).update(payload).match(pkMatch(cfg, row)).select()
       : await sb.from(cfg.table).insert(payload).select();
     btn.disabled = false;
     if (res.error) { err.textContent = friendlyError(res.error); err.hidden = false; return; }
@@ -132,7 +148,7 @@ export async function renderCrud(root, key, ctx) {
     const keys = [...new Set(cfg.columns.filter((c) => c.lookup).map((c) => c.lookup))];
     const [l, r] = await Promise.all([
       loadLookups(keys),
-      sb.from(cfg.table).select('*').order(cfg.order.col, { ascending: cfg.order.asc }).limit(MAX_ROWS),
+      scoped(cfg, sb.from(cfg.table).select('*')).order(cfg.order.col, { ascending: cfg.order.asc }).limit(MAX_ROWS),
     ]);
     if (r.error) throw r.error;
     lk = l; rows = r.data;
@@ -155,7 +171,7 @@ export async function renderCrud(root, key, ctx) {
             class: 'btn btn-danger btn-sm',
             onclick: async () => {
               if (!confirm('ต้องการลบรายการนี้ใช่ไหม? ลบแล้วกู้คืนไม่ได้')) return;
-              const { error, data } = await sb.from(cfg.table).delete().eq(cfg.pk, r[cfg.pk]).select();
+              const { error, data } = await sb.from(cfg.table).delete().match(pkMatch(cfg, r)).select();
               if (error) { toast(friendlyError(error), 'err'); return; }
               if (!data?.length) { toast('ลบไม่สำเร็จ: คุณไม่มีสิทธิ์ลบรายการนี้', 'err'); return; }
               toast('ลบรายการเรียบร้อย');

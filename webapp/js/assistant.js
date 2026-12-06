@@ -3,7 +3,7 @@
 // ทุกการจองต้องกด/พิมพ์ "ยืนยัน" ก่อน และฐานข้อมูลตรวจเงื่อนไขซ้ำทั้งหมด (เวลาว่าง จองซ้อน โควตา)
 import { sb } from './supabase.js';
 import { h, money, fmtDate, fmtTime, friendlyError, ticketStatusLabel, todayISO, addDaysISO, isFutureBkk, timeOptions } from './ui.js';
-import { BRANCHES } from './schema.js';
+import { loadServices, loadAvailableCars, loadGymBranches } from './catalog.js';
 import { parseDate, parseTime, detectIntent, isYes, isNo, isReset, isHelp, matchItem, hintMatch, findTicketCode } from './botlogic.js';
 
 const MAX_DAYS = 90;
@@ -124,11 +124,7 @@ export function mountAssistant(ctx) {
   async function askService(prefix) {
     S.step = 'service';
     busy(true);
-    const services = await loadOnce('services', async () => {
-      const { data, error } = await sb.from('services').select('service_id,service_name,duration_minutes,price').order('service_id');
-      if (error) throw error;
-      return data;
-    });
+    const services = await loadOnce('services', loadServices);
     busy(false);
     if (!services.length) { say('ตอนนี้ยังไม่มีบริการสปาให้จอง', [back()]); return; }
     const hit = S.hint && hintMatch(S.hint, services, (x) => x.service_name);
@@ -140,11 +136,7 @@ export function mountAssistant(ctx) {
   async function askCar(prefix) {
     S.step = 'car';
     busy(true);
-    const cars = await loadOnce('cars', async () => {
-      const { data, error } = await sb.from('cars').select('vin,model_name,engine_type').eq('status', 'available').order('model_name');
-      if (error) throw error;
-      return data;
-    });
+    const cars = await loadOnce('cars', loadAvailableCars);
     busy(false);
     if (!cars.length) { say('ตอนนี้ยังไม่มีรถพร้อมให้ทดลองขับ', [back()]); return; }
     const hit = S.hint && hintMatch(S.hint, cars, (c) => c.model_name);
@@ -153,9 +145,13 @@ export function mountAssistant(ctx) {
     say(withPrefix(prefix, 'สนใจทดลองขับคันไหน?'), [...cars.map((c) => chip(`${c.model_name} (${c.engine_type})`, () => pick('car', c, c.model_name))), back()]);
   }
 
-  function askBranch(prefix) {
+  async function askBranch(prefix) {
     S.step = 'branch';
-    say(withPrefix(prefix, 'จะเข้าทดลองที่สาขาไหน?'), [...BRANCHES.map((b) => chip(b.label, () => pick('branch', b, b.label))), back()]);
+    busy(true);
+    const branches = await loadOnce('branches', loadGymBranches);
+    busy(false);
+    if (!branches.length) { say('ตอนนี้ยังไม่มีสาขายิมให้จอง', [back()]); return; }
+    say(withPrefix(prefix, 'จะเข้าทดลองที่สาขาไหน?'), [...branches.map((b) => chip(b.label, () => pick('branch', b, b.label))), back()]);
   }
 
   function askDate(prefix) {
@@ -354,12 +350,14 @@ export function mountAssistant(ctx) {
     if (S.flow) {
       if (S.step === 'service') { const it = matchItem(text, S.cache.services ?? [], (x) => x.service_name); if (it) { S.slots.service = it; matched = true; } }
       if (S.step === 'car') { const it = matchItem(text, S.cache.cars ?? [], (x) => x.model_name); if (it) { S.slots.car = it; matched = true; } }
-      if (S.step === 'branch') { const it = matchItem(text, BRANCHES, (x) => x.label); if (it) { S.slots.branch = it; matched = true; } }
+      if (S.step === 'branch') { const it = matchItem(text, S.cache.branches ?? [], (x) => x.label); if (it) { S.slots.branch = it; matched = true; } }
       if (S.step === 'slot' && !intent && !t && !d) { S.slots.prefTherapist = text.trim(); S.slots.slot = null; matched = true; }
     }
     // ในขั้นรายละเอียดของรถ/ยิม พิมพ์ชื่อรถ/สาขาไปพร้อมเจตนาเริ่มต้นได้ เช่น "ทดลองขับ ferrari"
     if (S.flow === 'car' && !S.slots.car && S.cache.cars) { const it = hintMatch(text, S.cache.cars, (c) => c.model_name); if (it) S.slots.car = it; }
-    if (S.flow === 'gym' && !S.slots.branch) { const it = BRANCHES.find((b) => text.includes(b.label.replace(/^สาขา/, ''))); if (it) S.slots.branch = it; }
+    if (S.flow === 'gym' && !S.slots.branch) {
+      try { await loadOnce('branches', loadGymBranches); } catch { /* โหลดไม่ได้ก็ให้ถามสาขาในขั้นถัดไป */ }
+      const it = (S.cache.branches ?? []).find((b) => text.includes(b.label.replace(/^สาขา/, ''))); if (it) S.slots.branch = it; }
 
     // ขั้นยืนยัน: ข้อความอื่นที่ไม่ใช่วัน/เวลา = หมายเหตุถึงร้าน
     if (S.step === 'confirm' && !d && !t && !(intent && intent !== 'spa' && intent !== 'car' && intent !== 'gym')) {

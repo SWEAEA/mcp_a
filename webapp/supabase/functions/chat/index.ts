@@ -19,24 +19,38 @@ const json = (body: unknown, status = 200) =>
 
 // คำอธิบายวิวที่เปิดให้ LLM ใช้ (ตรงกับ role chat_readonly ที่เห็นได้เฉพาะวิว v_*)
 const SCHEMA = `
-ฐานข้อมูล PostgreSQL ของระบบรวม 3 ธุรกิจ: สปา (spa), รถหรู (car), ยิม (gym) ใช้ได้เฉพาะวิวต่อไปนี้ใน schema public:
+ฐานข้อมูล PostgreSQL ของระบบรวม 3 ธุรกิจ: สปา (spa), รถหรู (car), ยิม (gym) เชื่อมกันด้วยสมาชิกกลาง (members) ใช้ได้เฉพาะวิวต่อไปนี้ใน schema public:
 
-v_spa_booking_detail(booking_id, booking_date, start_time, end_time, booking_status, customer_id, customer_name, customer_email, therapist_name, service_name, duration_minutes, list_price, paid_amount, payment_method)
+-- รายการของแต่ละธุรกิจ
+v_spa_booking_detail(booking_id, booking_date, start_time, end_time, booking_status, member_id, member_no, customer_name, tier, branch_name, therapist_name, service_name, duration_minutes, list_price, discount_amount, paid_amount, payment_method)
   -- การจองสปา 1 แถว = 1 การจอง; booking_status: pending|confirmed|completed|cancelled; paid_amount เป็น NULL ถ้ายังไม่ชำระ
 v_spa_therapist_performance(therapist_id, therapist_name, status, completed_sessions, cancelled_sessions, revenue, avg_ticket)
-v_service_catalog(service_id, service_name, duration_minutes, price)  -- รายการบริการสปา
-v_car_order_detail(order_id, order_date, order_status, customer_id, customer_name, vin, model_name, engine_type, sales_consultant_name, exterior_color, interior_material, options_price)
-  -- order_status: pending|confirmed|delivered|cancelled
+v_car_order_detail(order_id, order_date, order_status, member_id, member_no, customer_name, tier, vin, model_name, engine_type, car_price, branch_name, sales_consultant_name, exterior_color, interior_material, options_price, total_price, discount_amount, paid_amount)
+  -- order_status: pending|confirmed|completed|cancelled (completed = ส่งมอบรถแล้ว); total_price = ราคารถ + ตัวเลือกตกแต่ง; options_price เป็น NULL ถ้าไม่มีตัวเลือกตกแต่ง
+v_car_revenue_by_model(model_name, orders, total_car_price, total_options_revenue, total_gross, avg_options_price)  -- ไม่นับคำสั่งซื้อที่ยกเลิก
 v_car_options_revenue_by_model(model_name, orders, total_options_revenue, avg_options_price)
-v_car_inventory(vin, model_name, engine_type, status, consultant_name)  -- status: available|ordered|sold
-v_gym_subscription_detail(subscription_id, start_date, end_date, subscription_status, member_id, member_name, package_name, duration_months, package_price, trainer_name, paid_amount, payment_method)
-  -- subscription_status: active|expired|cancelled; trainer_name เป็น NULL ถ้าไม่มีเทรนเนอร์
-v_package_catalog(package_id, package_name, duration_months, price, description)  -- แพ็กเกจยิม
+v_car_inventory(vin, model_name, engine_type, price, status, consultant_name)  -- status: available|ordered|sold (คำนวณจากคำสั่งซื้อ)
+v_gym_subscription_detail(subscription_id, start_date, end_date, subscription_status, member_id, member_no, member_name, tier, branch_name, package_name, duration_months, package_price, trainer_name, discount_amount, paid_amount, payment_method)
+  -- subscription_status: pending|confirmed|active|completed|cancelled|expired; trainer_name เป็น NULL ถ้าไม่มีเทรนเนอร์
+v_order_overview(order_id, shop_type, shop_name, member_id, member_no, customer_name, tier, branch_name, staff_name, item_name, start_at, end_at, status, gross_amount, discount_amount, paid_amount, payment_method)
+  -- รายการของทุกธุรกิจรวมในวิวเดียว; shop_type: spa|car|gym; status: pending|confirmed|active|completed|cancelled|expired
+
+-- สมาชิก รายได้ และสาขา
+v_member_360(member_id, member_no, full_name, email, tier, tier_name, points_balance, joined_at, spa_bookings, spa_spend, car_orders, car_spend, gym_subscriptions, gym_spend, total_spend, shops_used, last_visit)
+  -- สมาชิก 1 คน ใช้บริการแต่ละธุรกิจกี่ครั้ง จ่ายเท่าไร มีแต้มเท่าไร (tier: standard|silver|gold|platinum)
+v_user_360(user_id, full_name, email, spa_bookings, spa_spend, car_orders, car_spend, gym_subscriptions, gym_spend, total_spend, shops_used)
+v_member_tier_summary(tier, tier_name, sort_order, members, total_spend, avg_spend_per_member, total_points)
+v_cross_shop_opportunity(member_id, member_no, full_name, tier, uses_spa, uses_gym, uses_car, shops_used)  -- สมาชิกใช้ธุรกิจไหนแล้วบ้าง (boolean)
+v_revenue_by_shop_month(shop_type, month, txn_count, gross_revenue, total_discount, revenue)  -- month เป็นวันที่ต้นเดือน; revenue = ยอดสุทธิหลังส่วนลดสมาชิก
+v_branch_visits(shop_type, branch_name, province, total_visits, unique_members, first_visit, last_visit)  -- การมาใช้บริการรายสาขา (ยิม สปา ทดลองขับ)
 v_gym_branch_checkins(branch_name, total_check_ins, unique_members, first_check_in, last_check_in)
-v_revenue_by_module_month(module, month, revenue_type, txn_count, revenue)  -- module: spa|car|gym; month เป็นวันที่ต้นเดือน; รายได้ของรถคือค่าตัวเลือกตกแต่งของคำสั่งซื้อที่ส่งมอบแล้ว (ไม่มีราคารถในระบบ)
-v_user_360(user_id, full_name, email, spa_bookings, spa_spend, car_orders, car_spend, gym_subscriptions, gym_spend, total_spend)  -- ลูกค้า 1 คน ใช้บริการแต่ละระบบกี่ครั้ง จ่ายเท่าไร
-v_staff_directory(staff_id, full_name, staff_type, specialty, status)  -- staff_type: therapist|trainer|consultant; status: active|inactive|on_leave
-v_feedback_detail(feedback_id, module, rating, message, customer_name, created_at)  -- rating 1-5
+
+-- แคตตาล็อกและข้อมูลอ้างอิง
+v_service_catalog(service_id, service_name, duration_minutes, price)  -- รายการบริการสปา
+v_package_catalog(package_id, package_name, duration_months, price, description)  -- แพ็กเกจยิม
+v_staff_directory(staff_id, full_name, shop_type, staff_title, specialty, status)  -- shop_type: spa=พนักงานนวด|gym=เทรนเนอร์|car=ที่ปรึกษาขาย; status: active|inactive|on_leave
+v_tier_benefit_catalog(tier, tier_name, min_spend, point_multiplier, shop_type, shop_name, discount_pct, perk)  -- ส่วนลดของแต่ละระดับสมาชิกตามธุรกิจ
+v_feedback_detail(feedback_id, shop_type, rating, message, member_id, customer_name, created_at)  -- rating 1-5
 `;
 
 const SQL_SYSTEM = `คุณคือผู้ช่วยเขียน SQL (PostgreSQL) ให้ระบบถามตอบข้อมูล

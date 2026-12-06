@@ -80,7 +80,10 @@ export const statusLabel = {
   therapist: 'พนักงานนวด', trainer: 'เทรนเนอร์', consultant: 'ที่ปรึกษาขาย',
   customer: 'ลูกค้า', staff: 'เจ้าหน้าที่', admin: 'ผู้ดูแลระบบ',
   spa_booking: 'จองสปา', car_test_drive: 'ทดลองขับ', gym_trial: 'ทดลองเข้ายิม',
-  cash: 'เงินสด', credit_card: 'บัตรเครดิต', promptpay: 'พร้อมเพย์', transfer: 'โอนเงิน'
+  cash: 'เงินสด', credit_card: 'บัตรเครดิต', promptpay: 'พร้อมเพย์', transfer: 'โอนเงิน',
+  suspended: 'ระงับ',
+  workout: 'ออกกำลังกาย', spa_visit: 'มาใช้สปา', test_drive: 'ทดลองขับ',
+  earn: 'ได้แต้ม', redeem: 'ใช้แต้ม', bonus: 'โบนัส', expire: 'หมดอายุ'
 };
 // ตั๋วจอง: เรียก "รอยืนยัน" ให้ตรงกับขั้นตอนจริง (เจ้าหน้าที่กดยืนยัน)
 export const ticketStatusLabel = { ...statusLabel, pending: 'รอยืนยัน' };

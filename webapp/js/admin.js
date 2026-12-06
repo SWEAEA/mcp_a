@@ -66,23 +66,32 @@ export async function renderUsers(root, ctx) {
 }
 
 const ACTION = { create_ticket: 'สร้างตั๋วจอง', cancel_ticket: 'ยกเลิกตั๋ว', ticket_status: 'เปลี่ยนสถานะตั๋ว', change_role: 'เปลี่ยนบทบาทผู้ใช้' };
+const SHOP_TH = { spa: 'สปา', car: 'รถหรู', gym: 'ยิม' };
 const STATUS_TH = { pending: 'รอยืนยัน', confirmed: 'ยืนยันแล้ว', completed: 'เสร็จสิ้น', cancelled: 'ยกเลิก' };
 const TYPE_TH = { spa_booking: 'จองสปา', car_test_drive: 'ทดลองขับ', gym_trial: 'ทดลองเข้ายิม' };
 
+// audit_logs.details เป็นข้อความ: ที่เว็บเขียนเป็น JSON ส่วนข้อมูลตัวอย่างของระบบเป็นข้อความธรรมดา
+function parseDetails(v) {
+  if (v == null) return {};
+  try { const o = JSON.parse(v); return o && typeof o === 'object' ? o : { text: String(v) }; } catch { return { text: String(v) }; }
+}
+
 function describe(l) {
-  const d = l.detail ?? {};
+  const d = parseDetails(l.details);
+  const shop = l.shop_type ? `[${SHOP_TH[l.shop_type] ?? l.shop_type}] ` : '';
+  if (d.text !== undefined) return `${shop}${d.text}${l.target_table ? ` (${l.target_table})` : ''}`;
   switch (l.action) {
     case 'create_ticket': return `ตั๋ว ${d.code} (${TYPE_TH[d.type] ?? d.type})`;
     case 'cancel_ticket': return `ตั๋ว ${d.code}`;
     case 'ticket_status': return `ตั๋ว ${d.code}: ${STATUS_TH[d.from] ?? d.from} → ${STATUS_TH[d.to] ?? d.to}`;
     case 'change_role': return `${d.email ?? ''}: ${ROLE_LABEL[d.from] ?? d.from} → ${ROLE_LABEL[d.to] ?? d.to}`;
-    default: return JSON.stringify(d);
+    default: return `${shop}${JSON.stringify(d)}`;
   }
 }
 
 export async function renderAudit(root) {
   root.replaceChildren(h('p', { class: 'muted' }, 'กำลังโหลดบันทึกกิจกรรม…'));
-  const { data, error } = await sb.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(1000);
+  const { data, error } = await sb.from('audit_logs').select('*, app_users(full_name)').order('created_at', { ascending: false }).limit(1000);
   if (error) { root.replaceChildren(h('p', { class: 'form-error' }, `โหลดไม่สำเร็จ: ${friendlyError(error)}`)); return; }
 
   const keyOf = (l) => bkkKey(l.created_at);
@@ -95,7 +104,7 @@ export async function renderAudit(root) {
     const res = applyView(data, view, keyOf);
     tbody.replaceChildren(...(res.items.length ? res.items.map((l) => h('tr', {},
       h('td', {}, new Date(l.created_at).toLocaleString('th-TH-u-ca-gregory', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' })),
-      h('td', {}, l.actor_name ?? 'ระบบ'), h('td', {}, ACTION[l.action] ?? l.action), h('td', {}, describe(l))))
+      h('td', {}, l.app_users?.full_name ?? 'ระบบ'), h('td', {}, ACTION[l.action] ?? l.action), h('td', {}, describe(l))))
       : [h('tr', {}, h('td', { colspan: 4, class: 'empty' }, 'ไม่พบบันทึกกิจกรรมตามตัวกรองนี้'))]));
     dc.sync();
     pagerHost.replaceChildren(pagerNode(view, res, draw, tableWrap));

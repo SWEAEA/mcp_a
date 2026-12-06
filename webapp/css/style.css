@@ -87,10 +87,10 @@ textarea { resize: vertical; }
 .tbl .empty { text-align: center; color: var(--muted); padding: 2rem; }
 .tbl-tight th, .tbl-tight td { padding: 0.4rem 0.6rem; }
 .chip { display: inline-block; font-size: 0.82rem; padding: 0.05rem 0.55rem; border-radius: 99px; background: #e6ebef; color: var(--ink-2); white-space: nowrap; }
-.chip-completed, .chip-delivered, .chip-active, .chip-available { background: #dff3e8; color: #17653c; }
+.chip-completed, .chip-delivered, .chip-active, .chip-available, .chip-earn, .chip-bonus { background: #dff3e8; color: #17653c; }
 .chip-pending, .chip-on_leave, .chip-ordered { background: #fcf0d4; color: #7a5200; }
 .chip-confirmed { background: #dce9f7; color: #1c4f86; }
-.chip-cancelled, .chip-inactive, .chip-expired { background: #f6dcda; color: #8f1f19; }
+.chip-cancelled, .chip-inactive, .chip-expired, .chip-suspended, .chip-redeem { background: #f6dcda; color: #8f1f19; }
 .chip-spa { background: #d9efec; color: #135c52; } .chip-car { background: #f3d9de; color: #771929; } .chip-gym { background: #f6e8c8; color: #6c4800; }
 
 /* ---------- แดชบอร์ด ---------- */

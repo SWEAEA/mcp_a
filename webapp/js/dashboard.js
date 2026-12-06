@@ -25,7 +25,7 @@ function hbars(items, colorVar, fmt = money) {
 }
 
 function lane(mod, rows) {
-  const mine = rows.filter((r) => r.module === mod).sort((a, b) => a.month.localeCompare(b.month));
+  const mine = rows.filter((r) => r.shop_type === mod).sort((a, b) => a.month.localeCompare(b.month));
   const total = mine.reduce((s, r) => s + Number(r.revenue), 0);
   const txns = mine.reduce((s, r) => s + Number(r.txn_count), 0);
   const max = Math.max(...mine.map((r) => Number(r.revenue)), 1);
@@ -44,10 +44,10 @@ function card(title, source, body, wide = false) {
 
 export async function renderDashboard(root) {
   root.replaceChildren(h('p', { class: 'muted' }, 'กำลังโหลดภาพรวมธุรกิจ…'));
-  let rev, top, models, therapists, branches, recent;
+  let rev, top, models, therapists, branches, recent, tiers;
   try {
-    [rev, top, models, therapists, branches, recent] = await Promise.all([
-      view('v_revenue_by_module_month'),
+    [rev, top, models, therapists, branches, recent, tiers] = await Promise.all([
+      view('v_revenue_by_shop_month'),
       view('v_user_360', { sort: byNumDesc('total_spend'), limit: 8 }),
       view('v_car_options_revenue_by_model', { sort: byNumDesc('total_options_revenue') }),
       view('v_spa_therapist_performance', { where: (r) => r.status === 'active', sort: byNumDesc('revenue') }),
@@ -55,6 +55,7 @@ export async function renderDashboard(root) {
       view('v_spa_booking_detail', {
         sort: (a, b) => `${b.booking_date} ${b.start_time}`.localeCompare(`${a.booking_date} ${a.start_time}`), limit: 8,
       }),
+      view('v_member_tier_summary', { sort: (a, b) => Number(a.sort_order) - Number(b.sort_order) }),
     ]);
   } catch (e) {
     root.replaceChildren(h('p', { class: 'form-error' }, `โหลดภาพรวมไม่สำเร็จ: ${friendlyError(e)}`));
@@ -67,10 +68,10 @@ export async function renderDashboard(root) {
 
   root.replaceChildren(
     h('header', { class: 'page-head' }, h('div', {}, h('h1', {}, 'ภาพรวมทั้ง 3 ธุรกิจ'),
-      h('p', { class: 'muted' }, 'รายได้ของรถนับเฉพาะค่าตัวเลือกตกแต่งจากคำสั่งซื้อที่ส่งมอบแล้ว (ระบบยังไม่มีราคาตัวรถ)'))),
+      h('p', { class: 'muted' }, 'รายได้รายเดือนนับจากตาราง payments (ยอดสุทธิหลังส่วนลดตามระดับสมาชิก) ของทุกธุรกิจ'))),
     h('div', { class: 'lanes' }, ['spa', 'car', 'gym'].map((m) => lane(m, rev))),
     h('div', { class: 'grid' },
-      card('ลูกค้าที่ใช้จ่ายสูงสุด', 'v_user_360', h('table', { class: 'tbl tbl-tight' },
+      card('สมาชิกที่ใช้จ่ายสูงสุด', 'v_user_360', h('table', { class: 'tbl tbl-tight' },
         h('thead', {}, h('tr', {}, h('th', {}, 'ลูกค้า'), h('th', {}, 'ใช้ระบบ'), h('th', { class: 'num' }, 'ใช้จ่ายรวม'))),
         h('tbody', {}, top.map((r) => h('tr', {}, h('td', {}, r.full_name), h('td', {}, used(r)), h('td', { class: 'num' }, money(r.total_spend)))))), true),
       card('รายได้ค่าตกแต่งแยกตามรุ่นรถ', 'v_car_options_revenue_by_model',
@@ -79,6 +80,8 @@ export async function renderDashboard(root) {
         hbars(therapists.map((t) => ({ label: t.therapist_name.replace(/^พนักงานนวด /, ''), value: t.revenue })), 'var(--spa)')),
       card('จำนวนการเข้าใช้ยิมแต่ละสาขา', 'v_gym_branch_checkins',
         hbars(branches.map((b) => ({ label: b.branch_name, value: b.total_check_ins })), 'var(--gym)', (v) => `${num(v)} ครั้ง`)),
+      card('ยอดใช้จ่ายรวมตามระดับสมาชิก', 'v_member_tier_summary',
+        hbars(tiers.map((t) => ({ label: `${t.tier_name} (${num(t.members)} คน)`, value: t.total_spend })), 'var(--ink)')),
       card('การจองสปาล่าสุด', 'v_spa_booking_detail', h('table', { class: 'tbl tbl-tight' },
         h('thead', {}, h('tr', {}, h('th', {}, 'วันที่'), h('th', {}, 'ลูกค้า'), h('th', {}, 'บริการ'), h('th', {}, 'สถานะ'))),
         h('tbody', {}, recent.map((r) => h('tr', {},
