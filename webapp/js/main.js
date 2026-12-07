@@ -1,4 +1,4 @@
-import { sb, configMissing } from './supabase.js';
+,import { sb, configMissing } from './supabase.js';
 import { h, toast, ROLE_LABEL } from './ui.js';
 import { NAV, TABLES, homeRoute, routeAllowed } from './schema.js';
 import { renderCrud } from './crud.js';
@@ -112,7 +112,7 @@ async function route() {
   try {
     const c = ctx();
     if (tableKey) {
-      document.title = `${TABLES[tableKey].title} – MCP Groups`;
+      document.title = `${TABLES[tableKey].title} – NCP Groups`;
       await renderCrud(page, tableKey, c);
     } else {
       const pages = {
