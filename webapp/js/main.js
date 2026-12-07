@@ -1,4 +1,4 @@
-,import { sb, configMissing } from './supabase.js';
+import { sb, configMissing } from './supabase.js';
 import { h, toast, ROLE_LABEL } from './ui.js';
 import { NAV, TABLES, homeRoute, routeAllowed } from './schema.js';
 import { renderCrud } from './crud.js';
