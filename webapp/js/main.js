@@ -58,9 +58,9 @@ function renderAuth() {
 
   app.replaceChildren(h('main', { class: 'auth' },
     h('aside', { class: 'auth-art', 'aria-hidden': 'true' },
-      h('div', { class: 'band mod-spa' }, h('span', {}, 'สปา')),
-      h('div', { class: 'band mod-car' }, h('span', {}, 'รถหรู')),
-      h('div', { class: 'band mod-gym' }, h('span', {}, 'ยิม'))),
+      h('div', { class: 'band band-spa' }, h('span', {}, 'สปา')),
+      h('div', { class: 'band band-car' }, h('span', {}, 'รถหรู')),
+      h('div', { class: 'band band-gym' }, h('span', {}, 'ยิม'))),
     h('section', { class: 'auth-panel' },
       h('h1', {}, 'MCP Groups'),
       h('p', { class: 'muted' }, 'จองคิวสปา ทดลองขับรถหรู และทดลองเข้ายิมได้ในที่เดียว ใช้บัญชีเดียวกับทุกบริการ'),
