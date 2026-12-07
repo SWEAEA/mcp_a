@@ -24,6 +24,25 @@ function hbars(items, colorVar, fmt = money) {
     h('span', { class: 'hb-value' }, fmt(i.value)))));
 }
 
+// กราฟวงกลม: ใช้ conic-gradient วาดวง + คำอธิบายสี (ชื่อ / ยอด / เปอร์เซ็นต์)
+function pie(items, fmt = money) {
+  const total = items.reduce((s, i) => s + Number(i.value), 0);
+  if (total <= 0) return h('p', { class: 'muted' }, 'ยังไม่มีข้อมูลรายได้');
+  let acc = 0;
+  const stops = items.map((i) => {
+    const from = (acc / total) * 100; acc += Number(i.value);
+    return `${i.color} ${from}% ${(acc / total) * 100}%`;
+  });
+  return h('div', { class: 'pie-wrap' },
+    h('div', { class: 'pie', role: 'img', style: `background:conic-gradient(${stops.join(',')})`,
+      'aria-label': items.map((i) => `${i.label} ${((Number(i.value) / total) * 100).toFixed(1)}%`).join(', ') }),
+    h('ul', { class: 'pie-legend' }, items.map((i) => h('li', {},
+      h('i', { class: 'pie-swatch', style: `background:${i.color}` }),
+      h('span', { class: 'pie-name' }, i.label),
+      h('span', { class: 'pie-val' }, fmt(i.value)),
+      h('span', { class: 'pie-pct' }, `${((Number(i.value) / total) * 100).toFixed(1)}%`)))));
+}
+
 function lane(mod, rows) {
   const mine = rows.filter((r) => r.shop_type === mod).sort((a, b) => a.month.localeCompare(b.month));
   const total = mine.reduce((s, r) => s + Number(r.revenue), 0);
@@ -44,13 +63,13 @@ function card(title, source, body, wide = false) {
 
 export async function renderDashboard(root) {
   root.replaceChildren(h('p', { class: 'muted' }, 'กำลังโหลดภาพรวมธุรกิจ…'));
-  let rev, top, models, therapists, branches, recent, tiers;
+  let rev, top, models, spaBookings, branches, recent, tiers;
   try {
-    [rev, top, models, therapists, branches, recent, tiers] = await Promise.all([
+    [rev, top, models, spaBookings, branches, recent, tiers] = await Promise.all([
       view('v_revenue_by_shop_month'),
       view('v_user_360', { sort: byNumDesc('total_spend'), limit: 8 }),
       view('v_car_options_revenue_by_model', { sort: byNumDesc('total_options_revenue') }),
-      view('v_spa_therapist_performance', { where: (r) => r.status === 'active', sort: byNumDesc('revenue') }),
+      view('v_spa_booking_detail', { where: (r) => r.booking_status === 'completed' }),
       view('v_gym_branch_checkins', { sort: byNumDesc('total_check_ins') }),
       view('v_spa_booking_detail', {
         sort: (a, b) => `${b.booking_date} ${b.start_time}`.localeCompare(`${a.booking_date} ${a.start_time}`), limit: 8,
@@ -62,6 +81,17 @@ export async function renderDashboard(root) {
     return;
   }
 
+  // รายได้แต่ละบริการสปา = รวมยอดที่ชำระจริงของการจองที่เสร็จสิ้นแล้ว จัดกลุ่มตามชื่อบริการ
+  const bySvc = new Map();
+  for (const r of spaBookings) bySvc.set(r.service_name, (bySvc.get(r.service_name) ?? 0) + Number(r.paid_amount ?? 0));
+  const spaServices = [...bySvc].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
+
+  // สัดส่วนรายได้ของแต่ละธุรกิจ (รวมทุกเดือนจาก v_revenue_by_shop_month)
+  const shopShare = ['spa', 'car', 'gym'].map((m) => ({
+    label: MOD_NAME[m], color: `var(--${m})`,
+    value: rev.filter((r) => r.shop_type === m).reduce((t, r) => t + Number(r.revenue), 0),
+  }));
+
   const used = (r) => h('span', { class: 'used' },
     [['spa', r.spa_bookings], ['car', r.car_orders], ['gym', r.gym_subscriptions]].map(([m, n]) =>
       h('i', { class: `dot mod-${m}${Number(n) > 0 ? ' on' : ''}`, title: `${MOD_NAME[m]}: ${num(n)} รายการ` })));
@@ -71,13 +101,14 @@ export async function renderDashboard(root) {
       h('p', { class: 'muted' }, 'รายได้รายเดือนนับจากตาราง payments (ยอดสุทธิหลังส่วนลดตามระดับสมาชิก) ของทุกธุรกิจ'))),
     h('div', { class: 'lanes' }, ['spa', 'car', 'gym'].map((m) => lane(m, rev))),
     h('div', { class: 'grid' },
+      card('สัดส่วนรายได้แต่ละธุรกิจ', 'v_revenue_by_shop_month', pie(shopShare), true),
       card('สมาชิกที่ใช้จ่ายสูงสุด', 'v_user_360', h('table', { class: 'tbl tbl-tight' },
         h('thead', {}, h('tr', {}, h('th', {}, 'ลูกค้า'), h('th', {}, 'ใช้ระบบ'), h('th', { class: 'num' }, 'ใช้จ่ายรวม'))),
         h('tbody', {}, top.map((r) => h('tr', {}, h('td', {}, r.full_name), h('td', {}, used(r)), h('td', { class: 'num' }, money(r.total_spend)))))), true),
       card('รายได้ค่าตกแต่งแยกตามรุ่นรถ', 'v_car_options_revenue_by_model',
         hbars(models.map((m) => ({ label: m.model_name, value: m.total_options_revenue })), 'var(--car)')),
-      card('รายได้ของพนักงานนวด (เฉพาะคนที่ยังทำงาน)', 'v_spa_therapist_performance',
-        hbars(therapists.map((t) => ({ label: t.therapist_name.replace(/^พนักงานนวด /, ''), value: t.revenue })), 'var(--spa)')),
+      card('รายได้จากแต่ละบริการของสปา (เฉพาะการจองที่เสร็จสิ้น)', 'v_spa_booking_detail',
+        hbars(spaServices, 'var(--spa)')),
       card('จำนวนการเข้าใช้ยิมแต่ละสาขา', 'v_gym_branch_checkins',
         hbars(branches.map((b) => ({ label: b.branch_name, value: b.total_check_ins })), 'var(--gym)', (v) => `${num(v)} ครั้ง`)),
       card('ยอดใช้จ่ายรวมตามระดับสมาชิก', 'v_member_tier_summary',
