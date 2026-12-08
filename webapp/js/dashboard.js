@@ -63,9 +63,9 @@ function card(title, source, body, wide = false) {
 
 export async function renderDashboard(root) {
   root.replaceChildren(h('p', { class: 'muted' }, 'กำลังโหลดภาพรวมธุรกิจ…'));
-  let rev, top, models, spaBookings, branches, recent, tiers;
+  let rev, top, models, spaBookings, branches, recent, orders;
   try {
-    [rev, top, models, spaBookings, branches, recent, tiers] = await Promise.all([
+    [rev, top, models, spaBookings, branches, recent, orders] = await Promise.all([
       view('v_revenue_by_shop_month'),
       view('v_user_360', { sort: byNumDesc('total_spend'), limit: 8 }),
       view('v_car_options_revenue_by_model', { sort: byNumDesc('total_options_revenue') }),
@@ -74,7 +74,7 @@ export async function renderDashboard(root) {
       view('v_spa_booking_detail', {
         sort: (a, b) => `${b.booking_date} ${b.start_time}`.localeCompare(`${a.booking_date} ${a.start_time}`), limit: 8,
       }),
-      view('v_member_tier_summary', { sort: (a, b) => Number(a.sort_order) - Number(b.sort_order) }),
+      view('v_order_overview'),
     ]);
   } catch (e) {
     root.replaceChildren(h('p', { class: 'form-error' }, `โหลดภาพรวมไม่สำเร็จ: ${friendlyError(e)}`));
@@ -91,6 +91,13 @@ export async function renderDashboard(root) {
     label: MOD_NAME[m], color: `var(--${m})`,
     value: rev.filter((r) => r.shop_type === m).reduce((t, r) => t + Number(r.revenue), 0),
   }));
+
+  // อัตราการยกเลิกและหมดอายุของออเดอร์แต่ละธุรกิจ = (cancelled + expired) / ออเดอร์ทั้งหมด จาก v_order_overview
+  const lossByShop = ['spa', 'car', 'gym'].map((m) => {
+    const mine = orders.filter((r) => r.shop_type === m);
+    const lost = mine.filter((r) => r.status === 'cancelled' || r.status === 'expired').length;
+    return { label: `${MOD_NAME[m]} (${num(lost)}/${num(mine.length)})`, value: mine.length ? (lost / mine.length) * 100 : 0 };
+  });
 
   const used = (r) => h('span', { class: 'used' },
     [['spa', r.spa_bookings], ['car', r.car_orders], ['gym', r.gym_subscriptions]].map(([m, n]) =>
@@ -111,8 +118,10 @@ export async function renderDashboard(root) {
         hbars(spaServices, 'var(--spa)')),
       card('จำนวนการเข้าใช้ยิมแต่ละสาขา', 'v_gym_branch_checkins',
         hbars(branches.map((b) => ({ label: b.branch_name, value: b.total_check_ins })), 'var(--gym)', (v) => `${num(v)} ครั้ง`)),
-      card('ยอดใช้จ่ายรวมตามระดับสมาชิก', 'v_member_tier_summary',
-        hbars(tiers.map((t) => ({ label: `${t.tier_name} (${num(t.members)} คน)`, value: t.total_spend })), 'var(--ink)')),
+      card('อัตราการยกเลิกและหมดอายุของออเดอร์แต่ละธุรกิจ', 'v_order_overview',
+        h('div', {},
+          hbars(lossByShop, 'var(--ink)', (v) => `${Number(v).toFixed(1)}%`),
+          h('p', { class: 'muted' }, 'ตัวเลขในวงเล็บ = (ยกเลิก + หมดอายุ) / ออเดอร์ทั้งหมด'))),
       card('การจองสปาล่าสุด', 'v_spa_booking_detail', h('table', { class: 'tbl tbl-tight' },
         h('thead', {}, h('tr', {}, h('th', {}, 'วันที่'), h('th', {}, 'ลูกค้า'), h('th', {}, 'บริการ'), h('th', {}, 'สถานะ'))),
         h('tbody', {}, recent.map((r) => h('tr', {},
