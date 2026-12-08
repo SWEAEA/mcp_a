@@ -1,0 +1,3 @@
+# ใช้กับ Supabase CLI (supabase functions deploy chat)
+[functions.chat]
+verify_jwt = true
